@@ -24,7 +24,7 @@
     #app{
       height:100%;
       display:grid;
-      grid-template-rows:auto 1fr auto; /* header, board, footer */
+      grid-template-rows:auto 1fr auto;
     }
 
     header{
@@ -91,7 +91,7 @@
       white-space:nowrap;
     }
 
-    /* textarea domanda focale (a schermo nel footer) */
+    /* textarea domanda focale (footer) */
     .focalQuestionTa{
       width:min(520px, 70vw);
       height:62px;
@@ -112,10 +112,10 @@
         linear-gradient(var(--bg), var(--bg)),
         repeating-linear-gradient(0deg, transparent, transparent 23px, var(--grid) 24px),
         repeating-linear-gradient(90deg, transparent, transparent 23px, var(--grid) 24px);
-      touch-action:none; /* IMPORTANTISSIMO: evita zoom pagina su mobile */
+      touch-action:none;
     }
 
-    /* contenitore trasformabile (pan/zoom) + spazio grande */
+    /* spazio grande + trasformazione pan/zoom */
     #world{
       position:absolute;
       left:0; top:0;
@@ -124,7 +124,6 @@
       transform-origin: 0 0;
     }
 
-    /* SVG overlay */
     #wires{
       position:absolute;
       left:0; top:0;
@@ -175,7 +174,7 @@
     }
 
     .linkLine{
-      fill:none;              /* importante: se in futuro usi <path>, evita “macchie” */
+      fill:none;
       pointer-events:stroke;
       cursor:pointer;
       stroke: rgba(0,0,0,.55);
@@ -198,11 +197,49 @@
       opacity:.55;
     }
 
-    /* ----------- STAMPA / PDF ----------- */
-    @media print{
-      header{ display:none !important; } /* bottoni non stampano */
+    /* MODAL domanda focale */
+    .modalOverlay{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      background:rgba(0,0,0,.35);
+      z-index:99999;
+      padding:16px;
+    }
+    .modal{
+      width:min(560px, 96vw);
+      background:#fff;
+      border:1px solid rgba(0,0,0,.20);
+      border-radius:16px;
+      box-shadow:0 20px 60px rgba(0,0,0,.20);
+      padding:14px;
+    }
+    .modal h3{ margin:0 0 10px 0; font-size:16px; }
+    .modal p{ margin:0 0 10px 0; font-size:14px; opacity:.85; }
+    .modal textarea{
+      width:100%;
+      min-height:90px;
+      resize:vertical;
+      border:1px solid rgba(0,0,0,.18);
+      border-radius:12px;
+      padding:10px;
+      font-size:14px;
+      box-sizing:border-box;
+    }
+    .modal .actions{
+      display:flex;
+      gap:10px;
+      justify-content:flex-end;
+      margin-top:12px;
+    }
 
-      /* il footer lo usiamo come “titolo” in alto nella stampa */
+    /* STAMPA / PDF */
+    @media print{
+      header{ display:none !important; }
+
+      /* stampiamo il footer come intestazione in alto */
       footer{
         display:block !important;
         position:fixed !important;
@@ -215,7 +252,6 @@
         padding:0 !important;
         z-index:9999;
       }
-
       footer .focalQuestionTa{
         width:100% !important;
         height:auto !important;
@@ -230,17 +266,18 @@
         padding:0 !important;
       }
 
-      /* lascia spazio sopra per la domanda focale */
       #board{
         background:#fff !important;
         height:100vh !important;
       }
-      /* sposta “visivamente” la board sotto al testo */
       #board::before{
         content:"";
         display:block;
         height:28mm;
       }
+
+      /* non stampare la modale */
+      .modalOverlay{ display:none !important; }
     }
   </style>
 </head>
@@ -271,7 +308,6 @@
   <div id="board">
     <div id="world">
       <svg id="wires"></svg>
-      <!-- i box .pop verranno inseriti qui dentro via JS -->
     </div>
     <div class="ghost">Doppio click sullo sfondo per creare un pop</div>
   </div>
@@ -280,6 +316,19 @@
     <textarea id="focalQuestion" class="focalQuestionTa" placeholder="Domanda focale..."></textarea>
   </footer>
 
+</div>
+
+<!-- MODALE DOMANDA FOCALE -->
+<div class="modalOverlay" id="fqOverlay">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3>Domanda focale</h3>
+    <p>Qual è la domanda focale a cui questa mappa prova a rispondere?</p>
+    <textarea id="fqInput" placeholder="Scrivi qui..."></textarea>
+    <div class="actions">
+      <button class="btn" id="fqSkip">Salta</button>
+      <button class="btn" id="fqOk">OK</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -302,6 +351,12 @@
 
   var focalTa = document.getElementById("focalQuestion");
 
+  // modale domanda focale
+  var fqOverlay = document.getElementById("fqOverlay");
+  var fqInput = document.getElementById("fqInput");
+  var fqOk = document.getElementById("fqOk");
+  var fqSkip = document.getElementById("fqSkip");
+
   function setStatus(msg){ statusEl.textContent = msg; }
   function uid(){ return Math.random().toString(36).slice(2, 10); }
   function boardRect(){ return board.getBoundingClientRect(); }
@@ -313,13 +368,6 @@
   var selectedLinkId = null;
   var linkingFrom = null;
   var moveMode = false;
-
-  // ---------- domanda focale ----------
-  function askFocalQuestionAtStart(){
-    var q = prompt("Qual è la domanda focale a cui questa mappa prova a rispondere?", "");
-    if (q === null) q = "";
-    focalTa.value = (q || "").trim();
-  }
 
   // ---------- camera (pan/zoom) ----------
   var camX = 0;
@@ -407,7 +455,6 @@
       btnMove.classList.remove("active");
       setStatus("Pronto");
     }
-    // blocca editing se sposta attivo
     var tas = document.querySelectorAll(".pop .body");
     for (var i = 0; i < tas.length; i++) tas[i].readOnly = moveMode;
   }
@@ -453,7 +500,7 @@
     setStatus("Nessuna selezione.");
   }
 
-  // coordinate box (in coordinate mondo) usando offsetLeft/Top (stabile con transform)
+  // coordinate box in “mondo”
   function getPopBoxInBoardCoords(id) {
     var el = document.querySelector('.pop[data-id="'+id+'"]');
     if (!el) return null;
@@ -529,7 +576,6 @@
 
       svg.appendChild(line);
 
-      // etichetta
       if (l.label && l.label.trim() !== "") {
         var tx = (p1.x + p2.x) / 2;
         var ty = (p1.y + p2.y) / 2 - 8;
@@ -559,7 +605,6 @@
           renderLinks();
         });
 
-        // background dietro label (copre la linea)
         svg.appendChild(txt);
         var bb = txt.getBBox();
 
@@ -616,7 +661,6 @@
         renderLinks();
       });
 
-      // click box: se in modalita collega, crea link
       el.addEventListener("click", function () {
         if (linkingFrom && linkingFrom !== p.id) {
           addLink(linkingFrom, p.id);
@@ -679,7 +723,7 @@
     renderLinks();
   }
 
-  // ---------- export/import/pdf ----------
+  // ---------- export/import/pdf (semplice) ----------
   function getState() {
     return {
       version: 1,
@@ -710,7 +754,6 @@
 
   function exportHTML() {
     var state = JSON.stringify(getState(), null, 2);
-
     var html =
       '<!doctype html>' +
       '<html lang="it">' +
@@ -732,15 +775,11 @@
 
   function parseImportedText(text) {
     var t = (text || "").trim();
-
-    // JSON puro
     if (t.charAt(0) === "{" || t.charAt(0) === "[") return JSON.parse(t);
 
-    // HTML esportato (textarea nascosta)
-    var re = /<textarea[^>]*id=["']popplet_export_data["'][^>]*>([\s\S]*?)<\/textarea>/i;
+    var re = /<textarea[^>]*id=["']popplet_export_data["'][^>]*>([\\s\\S]*?)<\\/textarea>/i;
     var m = text.match(re);
     if (!m) throw new Error("File non riconosciuto");
-
     return JSON.parse(m[1]);
   }
 
@@ -748,10 +787,7 @@
     if (!state || !state.pops || !state.links) throw new Error("Dati incompleti");
     pops = state.pops;
     links = state.links;
-
-    // recupera domanda focale se presente
     if (state.focalQuestion !== undefined) focalTa.value = state.focalQuestion || "";
-
     clearSelections();
     setLinkMode(false);
     render();
@@ -781,7 +817,7 @@
     window.print();
   }
 
-  // ---------- PAN + PINCH ZOOM (mobile) ----------
+  // ---------- PAN + PINCH ZOOM ----------
   var pointers = new Map();
   var pinchStartDist = 0;
   var pinchStartS = 1;
@@ -860,14 +896,6 @@
   }, { passive:true });
 
   // ---------- eventi ----------
-  board.addEventListener("mousedown", function (e) {
-    if (e.target === board) {
-      clearSelections();
-      setLinkMode(false);
-      setStatus("Pronto");
-    }
-  });
-
   board.addEventListener("dblclick", function (e) {
     if (e.target && e.target.closest && e.target.closest(".pop")) return;
     var w = screenToWorld(e.clientX, e.clientY);
@@ -904,17 +932,32 @@
   btnExportHtml.addEventListener("click", exportHTML);
   btnImport.addEventListener("click", doImport);
 
+  // ---------- MODALE domanda focale (no prompt!) ----------
+  function openFocalModal(){
+    fqOverlay.style.display = "flex";
+    fqInput.value = (focalTa.value || "").trim();
+    setTimeout(function(){ fqInput.focus(); }, 0);
+  }
+  function closeFocalModal(){
+    fqOverlay.style.display = "none";
+  }
+  fqOk.addEventListener("click", function(){
+    focalTa.value = (fqInput.value || "").trim();
+    closeFocalModal();
+  });
+  fqSkip.addEventListener("click", function(){
+    closeFocalModal();
+  });
+  fqOverlay.addEventListener("click", function(e){
+    if (e.target === fqOverlay) closeFocalModal();
+  });
+
   // ---------- init ----------
   render();
   setStatus("Pronto");
 
-  // popup DOM-ready (affidabile)
-  window.addEventListener("DOMContentLoaded", function(){
-    // piccolo timeout: evita blocchi di alcuni browser se chiamato “troppo presto”
-    setTimeout(function(){
-      askFocalQuestionAtStart();
-    }, 0);
-  });
+  // popup appena arrivi: affidabile (nessun blocco browser)
+  openFocalModal();
 })();
 </script>
 </body>
